@@ -11,6 +11,7 @@ from evaluate import compute_enhancement_metrics, match_minutiae_metrics
 from minutiae import compute_crossing_numbers, filter_minutiae
 from preprocess import preprocess_fingerprint
 from thinning import binarize_ridges, zhang_suen_thinning
+from db import init_db, insert_run_and_minutiae, query_minutiae_in_region
 
 
 def load_ground_truth(image_path: str, gt_dir: str = "data/ground_truth") -> list[dict] | None:
@@ -167,15 +168,39 @@ def run_tradeoff_sweeps(files: list[str], out_dir: str = "outputs") -> None:
     plt.close(fig)
 
 
-def evaluate_files(files: list[str], out_csv: str) -> pd.DataFrame:
+def evaluate_files(
+    files: list[str],
+    out_csv: str,
+    split_name: str,
+    db_path: str = "outputs/fingerprint_adb.sqlite",
+) -> pd.DataFrame:
     records = []
+    default_params = {
+        "block_size": 16,
+        "var_threshold": 150.0,
+        "num_orientations": 8,
+        "c_offset": -3.0,
+        "min_dist": 14.0,
+    }
     for path in files:
         img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
         if img is None:
             continue
         gt = load_ground_truth(path)
         res = run_single(img, gt_minutiae=gt)
-        records.append({"file": os.path.basename(path), **res["row"]})
+        fname = os.path.basename(path)
+        h, w = img.shape[:2]
+        insert_run_and_minutiae(
+            db_path=db_path,
+            filename=fname,
+            split_name=split_name,
+            width=w,
+            height=h,
+            params=default_params,
+            row_metrics=res["row"],
+            minutiae_list=res["minutiae"],
+        )
+        records.append({"file": fname, **res["row"]})
     df = pd.DataFrame(records)
     df.to_csv(out_csv, index=False)
     return df
@@ -183,22 +208,40 @@ def evaluate_files(files: list[str], out_csv: str) -> pd.DataFrame:
 
 if __name__ == "__main__":
     os.makedirs("outputs/logs", exist_ok=True)
+    init_db()
+
     subset_files = sorted(glob.glob("data/subset_50/*.*"))
-    df_sub = evaluate_files(subset_files, "outputs/logs/subset_metrics.csv")
+    df_sub = evaluate_files(
+        subset_files,
+        "outputs/logs/subset_metrics.csv",
+        split_name="subset_50",
+    )
     print("Saved outputs/logs/subset_metrics.csv")
     print(df_sub[["psnr", "ssim", "detected_count", "t_total"]].mean().round(4))
 
     db1_files = sorted(glob.glob("data/raw/**/*.*", recursive=True))
-    db1_files = [p for p in db1_files if os.path.splitext(p)[1].lower() in {".tif", ".tiff", ".png", ".bmp"}]
+    db1_files = [
+        p
+        for p in db1_files
+        if os.path.splitext(p)[1].lower() in {".tif", ".tiff", ".png", ".bmp"}
+    ]
     if db1_files:
-        df_db1 = evaluate_files(db1_files, "outputs/logs/db1_metrics.csv")
+        df_db1 = evaluate_files(
+            db1_files,
+            "outputs/logs/db1_metrics.csv",
+            split_name="db1",
+        )
         print(f"\nSaved outputs/logs/db1_metrics.csv ({len(df_db1)} images)")
         print(df_db1[["psnr", "ssim", "detected_count", "t_total"]].mean().round(4))
 
     gt_df = df_sub.dropna(subset=["precision", "recall", "f1"])
     if not gt_df.empty:
         print("\nGround-truth annotated images:")
-        print(gt_df[["file", "detected_count", "gt_count", "precision", "recall", "f1"]].round(4))
+        print(
+            gt_df[
+                ["file", "detected_count", "gt_count", "precision", "recall", "f1"]
+            ].round(4)
+        )
 
     run_tradeoff_sweeps(db1_files if db1_files else subset_files)
     print("Saved trade-off CSVs and outputs/figures/step7_tradeoffs.png")
