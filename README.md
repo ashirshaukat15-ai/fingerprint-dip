@@ -1,38 +1,41 @@
-# Fingerprint Enhancement & Minutiae Extraction Pipeline
+---
 
-A modular, reproducible Digital Image Processing (DIP) pipeline in Python and OpenCV for fingerprint segmentation, Gabor + CLAHE ridge enhancement, Zhang–Suen skeletonization, and Crossing Number ($CN$) minutiae extraction.
+### `README.md`
 
-## Pipeline Stages
-1. **Preprocessing (`src/preprocess.py`):** Block-wise variance foreground segmentation, morphological cleanup, and percentile contrast stretching.
-2. **Orientation & Frequency Estimation (`src/enhancement.py`):** Sobel structure-tensor local ridge orientation and FFT-based ridge frequency estimation.
-3. **Ridge Enhancement (`src/enhancement.py`):** Orientation-selective 2D Gabor filter bank followed by mask-constrained CLAHE.
-4. **Binarization & Thinning (`src/thinning.py`):** Adaptive Gaussian ridge thresholding and iterative Zhang–Suen 1-pixel skeletonization.
-5. **Minutiae Extraction & Pruning (`src/minutiae.py`):** 8-neighbor Crossing Number detection ($CN=1$ endings, $CN=3$ bifurcations) with border and Euclidean distance pruning (`min_dist=14.0`).
-6. **Evaluation & Sweeps (`src/evaluate.py`, `src/pipeline.py`):** Foreground PSNR/SSIM, KD-Tree ground-truth Precision/Recall/F1 matching, and automated parameter trade-off sweeps.
+```markdown
+# Fingerprint DIP Enhancement, Minutiae Extraction & ADB Store
 
-## Benchmark Results (FVC DB1)
-| Dataset | Images | PSNR (dB) | SSIM | Avg Pruned Minutiae | Avg Time / Image |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `subset_50` | 50 | 10.92 | 0.3798 | 8.74 | 0.90 s |
-| `DB1` (Full) | 160 | 11.56 | 0.4388 | 7.61 | 0.89 s |
+A reproducible **Digital Image Processing (DIP)** pipeline for fingerprint enhancement, thinning, minutiae extraction, and benchmark evaluation—integrated with an **Advanced Database (ADB)** SQLite store using **B-tree** and **R-tree** spatial indexes.
+
+## Features
+* **Preprocessing (`src/preprocess.py`):** Foreground segmentation via variance thresholding and contrast stretching.
+* **Ridge Enhancement (`src/enhancement.py`):** Block-wise orientation & frequency field estimation, oriented Gabor filter bank, and CLAHE refinement.
+* **Thinning (`src/thinning.py`):** Adaptive binarization and Zhang–Suen skeletonization.
+* **Minutiae Extraction (`src/minutiae.py`):** Crossing Number (CN) ending/bifurcation detection with border masking and minimum-distance suppression.
+* **Evaluation & Parameter Sweeps (`src/evaluate.py`, `src/pipeline.py`):** Computes PSNR, SSIM, Precision, Recall, F1 (against JSON ground truth), runtime breakdowns, and 4 trade-off sweeps.
+* **Indexed Feature & Minutiae Store (`src/db.py`):** Normalized SQLite schema (`fingerprints`, `runs`, `minutiae`) with B-tree indexes and an R-tree virtual table (`minutiae_rtree`) for $O(\log N)$ bounding-box spatial queries.
 
 ## Project Structure
 ```text
 fingerprint-dip/
 ├── data/
-│   ├── ground_truth/        # JSON minutiae annotations
-│   ├── raw/                 # Full FVC DB1 dataset
-│   └── subset_50/           # 50-image validation subset
+│   ├── ground_truth/         # Manual minutiae JSON annotations
+│   ├── raw/                  # Full DB1 benchmark dataset (ignored/local if large)
+│   └── subset_50/            # 50-image FVC DB1/DB4 subset
 ├── outputs/
-│   ├── figures/             # Stage visualizations & trade-off plots
-│   └── logs/                # Metrics & parameter sweep CSVs
+│   ├── figures/              # Step-by-step visualizations & sweep plots
+│   ├── logs/                 # Evaluation & parameter sweep CSV logs
+│   └── fingerprint_adb.sqlite # Indexed SQLite feature & run database
 ├── src/
-│   ├── annotate_gt.py       # Interactive ground-truth annotation tool
-│   ├── enhancement.py       # Orientation, frequency, Gabor & CLAHE
-│   ├── evaluate.py          # PSNR, SSIM & KD-Tree minutiae matching
-│   ├── minutiae.py          # Crossing Number detection & spur pruning
-│   ├── pipeline.py          # End-to-end runner & parameter sweeps
-│   ├── preprocess.py        # Segmentation & contrast stretching
-│   └── thinning.py          # Adaptive binarization & Zhang-Suen thinning
+│   ├── annotate_gt.py        # Ground-truth annotation helper
+│   ├── check_data.py         # Dataset verification script
+│   ├── db.py                 # SQLite schema, B-tree/R-tree indexes & queries
+│   ├── enhancement.py        # Orientation, frequency, Gabor & CLAHE
+│   ├── evaluate.py           # PSNR, SSIM & minutiae matching metrics
+│   ├── minutiae.py           # Crossing number extraction & filtering
+│   ├── pipeline.py           # End-to-end runner & parameter sweeps
+│   ├── preprocess.py         # Segmentation & contrast stretching
+│   └── thinning.py           # Binarization & Zhang–Suen thinning
 ├── README.md
-└── REPORT.md
+├── REPORT.md
+└── test_env.py
